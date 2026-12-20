@@ -26,13 +26,18 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Ensure Android project files exist
+      - name: Ensure Android project files and INTERNET permission
         run: |
           if [ ! -f "android/app/build.gradle" ] && [ ! -f "android/app/build.gradle.kts" ]; then
             cp lib/main.dart /tmp/main.dart.bak
             flutter create --platforms=android --project-name tkgm_sorgu --org com.example.tkgm .
             mkdir -p lib
             cp /tmp/main.dart.bak lib/main.dart
+          fi
+
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ] && ! grep -q "android.permission.INTERNET" "$MANIFEST"; then
+            sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' "$MANIFEST"
           fi
 
       - name: Install dependencies
