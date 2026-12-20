@@ -15,7 +15,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -25,6 +25,15 @@ jobs:
         with:
           channel: stable
           cache: true
+
+      - name: Ensure Android project files exist
+        run: |
+          if [ ! -f "android/app/build.gradle" ] && [ ! -f "android/app/build.gradle.kts" ]; then
+            cp lib/main.dart /tmp/main.dart.bak
+            flutter create --platforms=android --project-name tkgm_sorgu --org com.example.tkgm .
+            mkdir -p lib
+            cp /tmp/main.dart.bak lib/main.dart
+          fi
 
       - name: Install dependencies
         run: flutter pub get
