@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() => runApp(const TkgmApp());
 
@@ -17,6 +18,28 @@ class TkgmApp extends StatelessWidget {
   }
 }
 
+class KayitliKod {
+  final String kod;
+  final int? durumKodu;
+  final String aciklama;
+
+  KayitliKod({required this.kod, this.durumKodu, required this.aciklama});
+
+  Map<String, dynamic> toJson() => {
+        'kod': kod,
+        'durumKodu': durumKodu,
+        'aciklama': aciklama,
+      };
+
+  factory KayitliKod.fromJson(Map<String, dynamic> json) => KayitliKod(
+        kod: (json['kod'] ?? '').toString(),
+        durumKodu: json['durumKodu'] is int
+            ? json['durumKodu'] as int
+            : int.tryParse(json['durumKodu']?.toString() ?? ''),
+        aciklama: (json['aciklama'] ?? '').toString(),
+      );
+}
+
 class SorguEkrani extends StatefulWidget {
   const SorguEkrani({super.key});
 
@@ -25,15 +48,61 @@ class SorguEkrani extends StatefulWidget {
 }
 
 class _SorguEkraniState extends State<SorguEkrani> {
+  static const _storageKey = 'tkgm_kayitli_kodlar_v1';
+  static const _apiUrl =
+      'https://3dbinadogrulaservis.tkgm.gov.tr/api/ArchitecturalBuilding/ArchitecturalBuildingControlStateControl';
+
   final _controller = TextEditingController();
+  List<KayitliKod> _kayitlar = [];
+
   bool _yukleniyor = false;
   String _durumBaslik = 'Kod girin ve Sorgula\'ya basın.';
   String _aciklama = '';
   Color _kartRenk = const Color(0xFFF0F0F0);
   Color _yaziRenk = const Color(0xFF222222);
 
-  static const _apiUrl =
-      'https://3dbinadogrulaservis.tkgm.gov.tr/api/ArchitecturalBuilding/ArchitecturalBuildingControlStateControl';
+  @override
+  void initState() {
+    super.initState();
+    _kayitlariYukle();
+  }
+
+  Future<void> _kayitlariYukle() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_storageKey);
+    if (raw == null || raw.isEmpty) return;
+
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      setState(() {
+        _kayitlar = list
+            .map((e) => KayitliKod.fromJson(e as Map<String, dynamic>))
+            .where((e) => e.kod.isNotEmpty)
+            .toList();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _kayitlariKaydet() async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(_kayitlar.map((e) => e.toJson()).toList());
+    await prefs.setString(_storageKey, encoded);
+  }
+
+  Future<void> _kayitEkleVeyaGuncelle(KayitliKod yeni) async {
+    setState(() {
+      _kayitlar.removeWhere((e) => e.kod == yeni.kod);
+      _kayitlar.insert(0, yeni);
+    });
+    await _kayitlariKaydet();
+  }
+
+  Future<void> _kayitSil(String kod) async {
+    setState(() {
+      _kayitlar.removeWhere((e) => e.kod == kod);
+    });
+    await _kayitlariKaydet();
+  }
 
   (Color, Color) _renkSec(int? kod) {
     switch (kod) {
@@ -61,14 +130,15 @@ class _SorguEkraniState extends State<SorguEkrani> {
         .trim();
   }
 
-  Future<void> _sorgula() async {
-    final kod = _controller.text.trim().toUpperCase();
+  Future<void> _sorgula([String? hazirKod]) async {
+    final kod = (hazirKod ?? _controller.text).trim().toUpperCase();
     if (kod.isEmpty) return;
+
     _controller.text = kod;
 
     setState(() {
       _yukleniyor = true;
-      _durumBaslik = 'Sorgulanıyor...';
+      _durumBaslik = 'Sorgulanıyor ($kod)...';
       _aciklama = '';
       _kartRenk = const Color(0xFFF0F0F0);
       _yaziRenk = const Color(0xFF222222);
@@ -110,9 +180,13 @@ class _SorguEkraniState extends State<SorguEkrani> {
       setState(() {
         _kartRenk = bg;
         _yaziRenk = fg;
-        _durumBaslik = 'Durum Kodu: $stateCode';
+        _durumBaslik = 'Durum Kodu: $stateCode ($kod)';
         _aciklama = metin;
       });
+
+      await _kayitEkleVeyaGuncelle(
+        KayitliKod(kod: kod, durumKodu: kodInt, aciklama: metin),
+      );
     } catch (e) {
       final (bg, fg) = _renkSec(4);
       setState(() {
@@ -144,12 +218,12 @@ class _SorguEkraniState extends State<SorguEkrani> {
                       labelText: 'Validasyon Kodu',
                       border: OutlineInputBorder(),
                     ),
-                    onSubmitted: (_) => _sorgula(),
+                    onSubmitted: (v) => _sorgula(v),
                   ),
                 ),
                 const SizedBox(width: 10),
                 ElevatedButton(
-                  onPressed: _yukleniyor ? null : _sorgula,
+                  onPressed: _yukleniyor ? null : () => _sorgula(),
                   style: ElevatedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                   ),
@@ -157,7 +231,7 @@ class _SorguEkraniState extends State<SorguEkrani> {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(16),
@@ -186,6 +260,54 @@ class _SorguEkraniState extends State<SorguEkrani> {
                   ],
                 ],
               ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Text(
+                  'Kayıtlı Kodlar (${_kayitlar.length})',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: _kayitlar.isEmpty
+                  ? const Center(child: Text('Henüz kayıtlı kod yok.'))
+                  : ListView.builder(
+                      itemCount: _kayitlar.length,
+                      itemBuilder: (context, index) {
+                        final item = _kayitlar[index];
+                        final (bg, fg) = _renkSec(item.durumKodu);
+                        return Card(
+                          color: bg,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ListTile(
+                            title: Text(
+                              '${item.kod}  •  Durum: ${item.durumKodu ?? "-"}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: fg,
+                              ),
+                            ),
+                            subtitle: item.aciklama.isEmpty
+                                ? null
+                                : Text(
+                                    item.aciklama,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: fg),
+                                  ),
+                            onTap: _yukleniyor ? null : () => _sorgula(item.kod),
+                            trailing: IconButton(
+                              icon: Icon(Icons.delete_outline, color: fg),
+                              tooltip: 'Sil',
+                              onPressed: () => _kayitSil(item.kod),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),
