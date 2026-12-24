@@ -111,6 +111,7 @@ class _SorguEkraniState extends State<SorguEkrani> {
       case 2:
         return (const Color(0xFFDDEBF7), Colors.black);
       case 4:
+      case 7:
         return (const Color(0xFFFF0000), Colors.white);
       case 6:
         return (const Color(0xFF00B0F0), Colors.black);
